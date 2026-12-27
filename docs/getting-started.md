@@ -37,7 +37,7 @@ Audio streams from your browser directly to Deepgram using a short-lived token. 
 
 The agent's file tools read only the library folder (`LH_LIBRARY_DIR`); without one there are no file tools and no paperclip. The paperclip uploads files into the library's `uploads/` folder and inserts their paths into the message; you can also type a path inside the library. Paths outside it, the data and credential folders, and `.env` files are refused.
 
-The teacher can show a local raster image or request an annotated visual based on it. Displayed/annotated pictures are saved as session-owned snapshots, so those saved results no longer depend on the original file. This does not snapshot every file attachment. Offline regression tests cover snapshot/payload behavior, not the quality of model-generated annotations.
+The teacher can show a local raster image or request an annotated visual based on it. It can also annotate a figure on a page of a local PDF, such as a diagram on a lecture slide: the visual maker crops the figure from that page itself, so you don't have to screenshot it. Displayed/annotated pictures are saved as session-owned snapshots, so those saved results no longer depend on the original file. This does not snapshot every file attachment. Offline regression tests cover snapshot/payload behavior, not the quality of model-generated annotations.
 
 File tools are read-only. Review what you put in the library: content an agent reads may be sent to its configured model provider. See [file-access boundaries](architecture.md#file-access-and-external-services).
 

@@ -48,4 +48,6 @@ jobs:
       # core plugins + next build + scripts/build-server.mjs (static/public copy, leak guards).
       - run: npm run build
       - run: node scripts/smoke-provider-runtime.mjs
+      # Plan map labels fit their boxes in real Chrome, in any font (#671).
+      - run: node scripts/smoke-plan-labels.mjs
       - run: node scripts/smoke-server.mjs
