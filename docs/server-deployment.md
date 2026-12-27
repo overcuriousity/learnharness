@@ -16,9 +16,9 @@ Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a Se
 2. Build:
    ```bash
    git clone https://github.com/overcuriousity/learnharness.git /opt/learnharness/src
-   cd /opt/learnharness/src && npm ci --no-audit --no-fund && npm run build
+   cd /opt/learnharness/src && npm ci --no-audit --no-fund && npm run plugins:setup && npm run build
    ```
-   `npm run build` runs `next build` and `scripts/build-server.mjs`, which copies `.next/static` and `public/` into `.next/standalone`. The build needs no network beyond `npm ci`.
+   `npm run plugins:setup` installs the locked dependencies of the bundled plugins. `npm run build` builds those plugins, then runs `next build` and `scripts/build-server.mjs`, which copies `.next/static`, `public/` and the built plugins into `.next/standalone`. The build needs no network beyond `npm ci` and `npm run plugins:setup`.
 3. Install the output: `sudo rsync -a --delete .next/standalone/ /opt/learnharness/app/`
 4. Install Chromium for demo verification (e.g. Debian: `sudo apt install chromium`, binary `/usr/bin/chromium`). A snap-packaged Chromium does not run inside the unit's sandbox; use a native package.
 5. Install the unit: copy `deploy/learnharness.service` to `/etc/systemd/system/`, set `LH_PUBLIC_ORIGIN` and `CHROME_PATH`, then `sudo systemctl daemon-reload && sudo systemctl enable --now learnharness`.
@@ -36,7 +36,8 @@ Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a Se
 | `LH_DATA_DIR` | Chats, graph, settings, jobs. |
 | `LH_AUTH_FILE` | API keys (`auth.json`). Subscription credentials are stored in the same folder. |
 | `LH_LIBRARY_DIR` | The only folder the agent's file tools can read; uploads land in its `uploads/`. Unset = no file tools. Must not overlap the data or auth folders. |
-| `LH_PUBLIC_ORIGIN` | The browser-facing origin, e.g. `https://learn.example.org`. Required behind TLS: same-origin checks would otherwise see `http:` and refuse (403). |
+| `LH_PUBLIC_ORIGIN` | The browser-facing origin, e.g. `https://learn.example.org`. Required behind TLS: the API accepts only `localhost`, IP addresses and this host name, and same-origin checks would otherwise see `http:` — both refuse with 403. When set, browser writes are accepted from this origin only. |
+| `LH_ALLOWED_HOSTS` | Optional: further host names the API answers to (comma-separated, no port). |
 | `CHROME_PATH` | A Chrome/Chromium binary for demo verification. Without one, demo jobs fail with a clear message. Diagrams do not need it (they render natively). |
 | `HOME` | The service user's home, `/var/lib/learnharness/home`: the Claude Code CLI's binary, configuration and sign-in live here. |
 | `SEARXNG_URL`, `SEARXNG_AUTH_HEADER` | SearXNG search; settable in the environment or in Settings → Providers → Search. The header is the full `Authorization` value (e.g. `Basic …`) and is never shown again. `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY` and `OLLAMA_API_KEY` work the same way. |
@@ -57,6 +58,12 @@ sudo -u learnharness env HOME=/var/lib/learnharness/home bash   # a shell as the
 ```
 
 Then switch it on under Settings → Providers → External CLI → Claude Code (off by default) and pick a Claude Code model. The CLI's own account and configuration decide billing; see [Claude Code](claude-code.md).
+
+## Plugins
+
+Settings → Core plugins lists the plugins that ship with the app; Settings → Community plugins loads others from `LH_DATA_DIR/plugins/`. All are off by default.
+
+**Plugins are trusted code, not sandboxed.** Their server part runs inside the LearnHarness process as the `learnharness` user: the library-only rule for file tools does not apply to them, and they can read whatever that user can, including the saved API keys. **Coding questions** also runs code written by the agent and by you on the server, with the same rights. Only the systemd unit's restrictions apply. Enable only what you trust.
 
 ## SearXNG
 
@@ -90,7 +97,7 @@ Idle, the server makes none. Outbound traffic happens only when you cause it: mo
 git remote add upstream https://github.com/amosblomqvist/learnharness.git   # once
 git fetch upstream --tags
 git checkout -b merge-vX.Y.Z && git merge vX.Y.Z
-npm ci && npm run typecheck && npm test && npm run lint
+npm ci && npm run plugins:setup && npm run typecheck && npm test && npm run lint
 ```
 
 Conflicts in deleted desktop files: `git rm` them again. Rebuild, then run the egress audit before deploying.
