@@ -412,6 +412,19 @@ describe("visual with a PDF page: dispatch", () => {
 			assert.equal(spawned.length, 0);
 		} finally { fs.rmSync(outside, { recursive: true, force: true }); }
 	});
+
+	it("a blank image beside a PDF page is no image, not a second source", async () => {
+		const { tools, created, spawned } = fakeJobs();
+		const p = deck("dispatch-blank-image.pdf");
+		const args = { brief: "Circle the red block.", image: "", pdf: { path: p, page: 2 } };
+		const expected = { brief: "Circle the red block.", pdf: { path: p, page: 2 } };
+		const result = await tools.visual!.execute("c7", args);
+		assert.match((result.content[0] as { text: string }).text, /^Dispatched \(job job_1\)/);
+		assert.deepEqual(spawned, [expected]);
+		assert.equal(created.length, 1);
+		assert.deepEqual((created[0] as JobRecord).input, expected);
+		assert.deepEqual(args, { ...expected, image: "" });
+	});
 });
 
 // ─── 4. the maker in PDF mode ────────────────────────────────────────────────

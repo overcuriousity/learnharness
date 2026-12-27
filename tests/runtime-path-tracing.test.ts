@@ -56,10 +56,25 @@ test("independent plugin-data and provider-debug filename producers retain their
 		["src/store/plugin-task-records.ts", (call: ts.CallExpression) => call.arguments.length === 2 && ts.isStringLiteral(call.arguments[1]!) && call.arguments[1]!.text === "tasks", 2],
 		["src/server/plugin-inference.ts", (call: ts.CallExpression) => call.arguments.length === 2 && ts.isStringLiteral(call.arguments[1]!) && call.arguments[1]!.text === "usage.jsonl", 1],
 		["src/agent/provider-events.ts", (call: ts.CallExpression, file: ts.SourceFile) => call.arguments[0]?.getText(file) === "providerEventsDir.current", 1],
+		["src/agent/tools/pdf-read.ts", (call: ts.CallExpression, file: ts.SourceFile) => call.arguments[0]?.getText(file) === "dir", 3],
 	] as const) {
 		const { file, calls, ignored } = paths(relative);
 		const matched = calls.filter(call => matches(call, file));
 		assert.equal(matched.length, count, `${relative}: expected independently traced runtime producers`);
 		for (const call of matched) assert.ok(ignored(call), `${relative}: runtime data must not be traced`);
 	}
+});
+
+// Server fork: without these opt-outs the build traces the whole repository
+// into the standalone output (scripts/build-server.mjs then refuses it).
+test("the library folder never becomes a deployment asset", () => {
+	const text = fs.readFileSync(new URL("../src/agent/tools/fs-shared.ts", import.meta.url), "utf8");
+	const probes = [...text.matchAll(/\b(?:fsSync\.(?:realpathSync|statSync)|fs\.realpath)\((.*)/g)];
+	assert.equal(probes.length, 4);
+	for (const [call, argument] of probes) assert.match(argument!, /^\/\* turbopackIgnore: true \*\//, call);
+
+	const { file, calls, ignored } = paths("src/server/library-upload.ts");
+	const uploads = calls.filter(call => call.arguments[0]?.getText(file) === "root.real");
+	assert.equal(uploads.length, 1);
+	assert.ok(ignored(uploads[0]!));
 });

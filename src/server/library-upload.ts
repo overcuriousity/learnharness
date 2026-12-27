@@ -66,7 +66,7 @@ async function writeUnique(dir: string, name: string, data: Uint8Array): Promise
 async function uploadsDir(): Promise<string | null> {
 	const root = libraryRoot();
 	if (!root) return null;
-	const dir = path.join(root.real, UPLOAD_SUBDIR);
+	const dir = path.join(/* turbopackIgnore: true */ root.real, UPLOAD_SUBDIR);
 	await fs.mkdir(dir, { recursive: true });
 	const real = await fs.realpath(dir);
 	return isInside(real, root.real) && real !== root.real ? real : null;

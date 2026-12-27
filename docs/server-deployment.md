@@ -4,7 +4,7 @@ One trusted user, one Node process bound to `127.0.0.1`, nginx in front for TLS.
 
 ## Install
 
-Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a SearXNG instance (or a Tavily, Brave, Exa, Firecrawl or Ollama API key). Build on the server itself (or the same OS/CPU): the standalone output contains native binaries.
+Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a SearXNG instance (or a Tavily, Brave, Exa, Firecrawl, Ollama or DeepSeek Search API key). Build on the server itself (or the same OS/CPU): the standalone output contains native binaries.
 
 1. Create the service user and folders:
    ```bash
@@ -40,7 +40,7 @@ Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a Se
 | `LH_ALLOWED_HOSTS` | Optional: further host names the API answers to (comma-separated, no port). |
 | `CHROME_PATH` | A Chrome/Chromium binary for demo verification. Without one, demo jobs fail with a clear message. Diagrams do not need it (they render natively). |
 | `HOME` | The service user's home, `/var/lib/learnharness/home`: the Claude Code CLI's binary, configuration and sign-in live here. |
-| `SEARXNG_URL`, `SEARXNG_AUTH_HEADER` | SearXNG search; settable in the environment or in Settings → Providers → Search. The header is the full `Authorization` value (e.g. `Basic …`) and is never shown again. `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY` and `OLLAMA_API_KEY` work the same way. |
+| `SEARXNG_URL`, `SEARXNG_AUTH_HEADER` | SearXNG search; settable in the environment or in Settings → Providers → Search. The header is the full `Authorization` value (e.g. `Basic …`) and is never shown again. `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `OLLAMA_API_KEY` and `DEEPSEEK_SEARCH_API_KEY` work the same way. |
 
 ## Subscriptions
 
@@ -59,22 +59,43 @@ sudo -u learnharness env HOME=/var/lib/learnharness/home bash   # a shell as the
 
 Then switch it on under Settings → Providers → External CLI → Claude Code (off by default) and pick a Claude Code model. The CLI's own account and configuration decide billing; see [Claude Code](claude-code.md).
 
+## Antigravity
+
+Optional provider that runs Google's Antigravity CLI (`agy`) on the server, set up the same way as Claude Code: install it and sign in as the service user, then switch it on under Settings → Providers → External CLI. Off by default. See [Antigravity](antigravity-acp.md).
+
+**Enabling it can bypass the library-only rule.** The CLI brings its own file and terminal tools. LearnHarness asks it to use the app's tools instead, but cannot enforce that: actions the CLI's own rules allow never reach LearnHarness. It can then read whatever the `learnharness` user can, including the saved API keys; only the systemd unit's restrictions apply.
+
+## Dictation
+
+The microphone appears once an engine is chosen under Settings → Providers → Dictation and usable. Audio leaves the server or browser only while you dictate:
+
+| Engine | Where the audio goes |
+|---|---|
+| Deepgram | Browser → `api.deepgram.com`; the server fetches a short-lived token there first. |
+| OpenAI, Groq | Browser → server → `api.openai.com` / `api.groq.com`. |
+| Custom transcription server | Browser → server → the address you enter. |
+| Parakeet | Stays on the server. **Download** fetches the speech model (about 670 MB) from Hugging Face once, into `LH_DATA_DIR`. |
+
 ## Plugins
 
 Settings → Core plugins lists the plugins that ship with the app; Settings → Community plugins loads others from `LH_DATA_DIR/plugins/`. All are off by default.
 
 **Plugins are trusted code, not sandboxed.** Their server part runs inside the LearnHarness process as the `learnharness` user: the library-only rule for file tools does not apply to them, and they can read whatever that user can, including the saved API keys. **Coding questions** also runs code written by the agent and by you on the server, with the same rights. Only the systemd unit's restrictions apply. Enable only what you trust.
 
+The community catalog is loaded from `learnharness.ai` and plugin files from GitHub when you browse or install. A plugin whose **Automatic updates** you switch on is checked at startup and at most daily.
+
 ## SearXNG
 
 - Enable JSON output in the instance's `settings.yml`: `search: formats: [html, json]`. Otherwise every search answers 403.
 - The limiter (bot detection) can block or rate-limit (429) a server-side client. For a private instance, turn it off, or add the LearnHarness host to the limiter's pass list.
-- Engines: SearXNG, Tavily, Brave, Exa, Firecrawl and Ollama (hosted search at ollama.com, not a local model server). Each becomes live when its key (SearXNG: its URL) is set. With several set and no choice in Settings → Agent → Search engine, the order is SearXNG → Tavily → Brave → Exa → Firecrawl → Ollama, so a configured SearXNG keeps searches on your own instance. An engine picked there is used alone: if its key is missing, search is unavailable rather than falling back.
+- Engines: SearXNG, Tavily, Brave, Exa, Firecrawl, Ollama (hosted search at ollama.com, not a local model server) and DeepSeek Search (billed to your DeepSeek account; a DeepSeek model key alone does not enable it). Each becomes live when its key (SearXNG: its URL) is set. With several set and no choice in Settings → Agent → Search engine, the order is SearXNG → Tavily → Brave → Exa → Firecrawl → Ollama → DeepSeek Search, so a configured SearXNG keeps searches on your own instance. An engine picked there is used alone: if its key is missing, search is unavailable rather than falling back.
 - With no engine configured, web search reports "not configured"; research still runs on pages it fetches directly.
 
 ## Backups
 
 Back up `LH_DATA_DIR` and the folder holding `LH_AUTH_FILE` (it contains secrets — keep the copy private). Stop the service first, or copy twice and compare: files are rewritten whole, without locking. The library is your own content.
+
+Back up before updating from v0.5.0 or earlier: later versions save chats in a newer format, which v0.5.0 refuses to open.
 
 ## Single instance
 
@@ -89,7 +110,7 @@ LH_EGRESS_LOG=/tmp/egress.jsonl NODE_OPTIONS="--import=/opt/learnharness/src/scr
 node scripts/egress-audit.mjs summarize /tmp/egress.jsonl   # exit 1 if any external destination
 ```
 
-Idle, the server makes none. Outbound traffic happens only when you cause it: model calls, web searches (to your SearXNG, or to the hosted engine in use: api.tavily.com, api.search.brave.com, api.exa.ai, api.firecrawl.dev or ollama.com), pages the researcher fetches (plus r.jina.ai for pages it cannot parse, only with Settings → Agent → Jina reader fallback on), and dictation (Deepgram, only with a key and only when you dictate).
+Idle, the server makes none. Outbound traffic happens only when you cause it: model calls, web searches (to your SearXNG, or to the hosted engine in use: api.tavily.com, api.search.brave.com, api.exa.ai, api.firecrawl.dev, ollama.com or api.deepseek.com), pages the researcher fetches (plus r.jina.ai for pages it cannot parse, only with Settings → Agent → Jina reader fallback on), dictation and the Parakeet download ([Dictation](#dictation)), the community plugin catalog ([Plugins](#plugins)), and a model catalog refresh you start (pi.dev). The one exception is a community plugin with **Automatic updates** on, which is checked at startup and daily.
 
 ## Pulling upstream releases
 

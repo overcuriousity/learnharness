@@ -453,8 +453,8 @@ export function createTeacherTools(
 			// reads learner-referenced files on its own terms — nothing
 			// auto-injects. Read-only, library folder only (fs-shared.ts).
 			...libraryFileTools(),
-			// The learner-image display twin of read (issue #363): teacher
-			// only, and like read only with a library folder.
+			// The learner-image display twin of read (issue #363), shared
+			// with practice, and like read only with a library folder.
 			...(libraryAvailable() ? { show_image: createShowImageTool(ctx) } : {}),
 			...planTools(ctx),
 			...withoutPdfUnlessLibrary(jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable })),

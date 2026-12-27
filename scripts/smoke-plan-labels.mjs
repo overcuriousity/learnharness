@@ -270,7 +270,13 @@ async function pickReadingFont(page, family) {
 	await page.keyboard.press("Enter");
 	await saved;
 	await page.keyboard.press("Escape");
-	await page.waitForFunction((f) => getComputedStyle(document.querySelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]')).fontFamily.includes(f), {}, family);
+	// Server fork: next/font/local names the default face itself, so read its
+	// family from the variable instead of expecting "Source Sans 3".
+	await page.waitForFunction((f) => {
+		const root = getComputedStyle(document.documentElement).getPropertyValue("--font-sans3");
+		const expected = f === "Source Sans 3" ? root.split(",")[0].trim().replace(/["']/g, "") : f;
+		return getComputedStyle(document.querySelector('[data-testid=plan-block-full] svg[aria-label="Plan diagram"]')).fontFamily.includes(expected);
+	}, {}, family);
 	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
@@ -283,7 +289,8 @@ async function installRegressionFonts(page) {
 			for (const sheet of document.styleSheets) {
 				for (const rule of sheet.cssRules) {
 					if (!(rule instanceof CSSFontFaceRule) || rule.style.fontFamily.replace(/["']/g, "") !== family) continue;
-					const hasW = rule.style.unicodeRange.split(",").some((range) => {
+					// Server fork: next/font/local declares no range = every character.
+					const hasW = !rule.style.unicodeRange || rule.style.unicodeRange.split(",").some((range) => {
 						const [lo, hi = lo] = range.trim().replace(/^U\+/i, "").split("-");
 						return parseInt(lo.replace(/\?/g, "0"), 16) <= 0x57 && parseInt(hi.replace(/\?/g, "F"), 16) >= 0x57;
 					});

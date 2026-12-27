@@ -65,7 +65,7 @@ async function fixture() {
 			if (url === "/api/stt/token") return Response.json({ token: "test-token" });
 			if (url === "/api/keys") return Response.json({ keys: [{ id: "DEEPGRAM_API_KEY", present: true }] });
 			assert.equal(url, "/api/settings");
-			return Response.json({ settings: { version: 1, dictation: { language: "en" } } });
+			return Response.json({ settings: { version: 1, dictation: { language: "en" } }, dictationEngine: "deepgram" });
 		},
 	})) {
 		previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
