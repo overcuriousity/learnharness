@@ -29,9 +29,11 @@ The rules follow `manifest/60-security.md` of the overcuriousity dev manifest wh
 ## Behaviour
 
 ### When it is on
-- On whenever `LH_PUBLIC_ORIGIN` is set and is not localhost. An existing server therefore asks for a login after the update. **[call]**
+- Always on in production. An existing server therefore asks for a login after the update. **[call]**
+- It needs `LH_PUBLIC_ORIGIN` with `https://` (or localhost). If that is missing or plain `http://`, the server answers every request with a message saying what to set, instead of staying open. **[call]**
 - `LH_LOGIN=off` turns it off, for servers that stay behind a VPN or another login. The log says so at every start. Any other value is an error and leaves it on. **[call]**
-- Without `LH_PUBLIC_ORIGIN` (local development) nothing changes. **[call]**
+- `npm run dev` stays without a login. **[call]**
+- The login exists on the public address only. Pages opened under another name from `LH_ALLOWED_HOSTS` or an IP address lead there. **[call]**
 
 ### First start and recovery
 - If there is no account yet, the server creates one and prints a random password once to its log (`journalctl -u learnharness`). The username is `LH_LOGIN_USER`, or `admin`. **[call]**
@@ -72,26 +74,27 @@ The rules follow `manifest/60-security.md` of the overcuriousity dev manifest wh
 
 ### Sessions
 - Cookie `__Host-learnharness-session`: HttpOnly, Secure, SameSite=Lax. It holds a random value; the server stores only its hash. A new one is issued at every sign-in. **[call]**
-- Ends after 14 days without use, as in `oc-kit`. Survives a restart. **[call]**
+- Ends after 14 days without use, as in `oc-kit`, and after 90 days in any case. Survives a restart. **[call]**
+- Signing out everywhere stops new requests at once. A page that is already receiving updates can go on receiving them until its connection ends; restarting the server cuts it. **[call]**
 - When a session ends while the app is open, the next request leads to the sign-in page and then back. An answer already running goes on on the server. **[call]**
 
 ### What needs a login
 - Everything, pages and static files included, except `/auth/*` and `/healthz`. The rule names what is open, not what is closed, so a route that upstream adds is closed from the start. **[call]**
 - Pages redirect to the sign-in page; `/api` answers 401.
-- The host and origin checks stay and run first, for `/auth` as well.
+- The host and origin checks stay and run first, for `/auth` as well. The sign-in form is therefore sent by a script: nginx's `no-referrer` makes browsers send plain forms with `Origin: null`, which the check refuses.
 - The markdown conversion route skips `proxy.ts` on purpose, so it checks the login itself.
 
 ### Guessing passwords
 - Passwords are stored as argon2id hashes (built into Node; the deployment already requires Node 26). An unknown username takes as long as a wrong password. **[call]**
 - Per client address 10 attempts a minute, 5 at once, as in `oc-kit`; an IPv6 /64 counts as one address. In addition only a few hashes are computed at a time, so attempts cannot exhaust the server. No account lockout, because then anybody could lock the owner out. **[call]**
-- nginx passes the client address on; the example config sets that header itself and never takes it from the client. **[call]**
+- nginx passes the client address on; the example config sets that header itself and never takes it from the client. The nginx change belongs to the update: without it all clients share one limit, or can forge the address. The limit covers passwords only, so a flood of attempts never blocks the key or SSO. **[call]**
 
 ### Storage
 `login.json` beside `auth.json` (mode 0600): account, password hash, keys, OIDC link, sessions. Accounts are a list with ids, so that more can follow. **[call]**
 
 ## Android app
 - The sign-in page loads in the app like any page of the server, with the e-paper look. The app stays signed in across restarts.
-- When the user presses the SSO button, the provider's pages stay in the app until they lead back to the server. At any other time other sites open in the browser, as before. The provider needs a certificate Android trusts. **[call]**
+- When the user presses the SSO button, the provider's pages stay in the app until they lead back to the server. At any other time other sites open in the browser, as before. The provider needs a certificate Android trusts and has to accept a sign-in inside an app, without a security key. Otherwise the password is the way in on the tablet. **[call]**
 - No security key in the app: Android's web view offers it only to apps that the server's domain names as its own, and Google's guide does not say whether hardware keys work there. The button is hidden. **[call]**
 - "Forget login" also deletes the session cookie. The app never reopens on a sign-in page address. Login through nginx keeps working. **[call]**
 - Version 0.1.0 already works with the password; SSO needs the update.
