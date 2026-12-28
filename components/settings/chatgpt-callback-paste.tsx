@@ -48,6 +48,6 @@ export function ChatGPTCallbackPaste({ disabled = false }: { disabled?: boolean 
 			/>
 			<Button type="button" size="xs" variant="outline" data-testid="chatgpt-callback-submit" disabled={disabled || busy || !value.trim()} onClick={() => void submit()}>Finish sign-in</Button>
 		</div>
-		{error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+		{error && <p role="alert" className="text-xs text-error">{error}</p>}
 	</div>;
 }

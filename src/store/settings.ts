@@ -25,29 +25,69 @@ import {
 	type UserSettings,
 } from "../core/settings.ts";
 import type { SettingsStore } from "../core/ports.ts";
+import { isDictationEngineId } from "../core/dictation.ts";
 import { writeFileAtomicSync } from "./atomic-write.ts";
 
-/** The persisted record, or null when none exists (first boot). Runs the
- *  migration chain on every read — cheap: a no-op file check when current. */
-export function readSettings(): UserSettings | null {
+/** ENOENT from a dangling settings/ancestor symlink is NOT first boot.
+ * Find the nearest existing entry and verify its directory is usable. */
+function settingsAreAbsent(): boolean {
+	let candidate = SETTINGS_FILE;
+	for (;;) {
+		try { fs.lstatSync(/* turbopackIgnore: true */ candidate); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+			const parent = path.dirname(candidate);
+			if (parent === candidate) return false;
+			candidate = parent;
+			continue;
+		}
+		if (candidate === SETTINGS_FILE) return false;
+		try {
+			if (!fs.statSync(/* turbopackIgnore: true */ candidate).isDirectory()) return false;
+			fs.accessSync(/* turbopackIgnore: true */ candidate, fs.constants.R_OK | fs.constants.X_OK);
+			return true;
+		} catch { return false; }
+	}
+}
+
+/** Validate the unsanitized routing choice: a genuinely absent engine is
+ * eligible for the legacy Deepgram default; a malformed explicit choice
+ * must never be silently converted to that default. */
+function dictationRoutingValid(raw: unknown): boolean {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+	const dictation = (raw as Record<string, unknown>).dictation;
+	if (dictation === undefined) return true;
+	if (!dictation || typeof dictation !== "object" || Array.isArray(dictation)) return false;
+	const engine = (dictation as Record<string, unknown>).engine;
+	return engine === undefined || isDictationEngineId(engine);
+}
+
+/** One disk snapshot. Keep the ordinary settings API's sanitized defaults,
+ * but report whether the raw engine choice can safely determine audio routing. */
+export function readSettingsSnapshot(): { settings: UserSettings | null; dictationRoutingValid: boolean } {
 	let raw: string;
 	try {
 		raw = fs.readFileSync(SETTINGS_FILE, "utf-8");
-	} catch {
-		return null; // no settings.json yet — first boot, all factory defaults
+	} catch (error) {
+		return { settings: null, dictationRoutingValid: (error as NodeJS.ErrnoException).code === "ENOENT" && settingsAreAbsent() };
 	}
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
 	} catch {
-		return null; // corrupt → first-boot semantics (all factory defaults)
+		return { settings: null, dictationRoutingValid: false };
 	}
 	const record = sanitizeUserSettings(parsed);
-	if (!record) return null;
+	if (!record) return { settings: null, dictationRoutingValid: false };
 	// Version chain (empty today): a future v2 migration slots in here —
 	// `if (record.version > CURRENT_SETTINGS_VERSION) …`. Unknown NEWER
 	// versions pass through untouched (the sanitizer preserved unknowns).
-	return record;
+	return { settings: record, dictationRoutingValid: dictationRoutingValid(parsed) };
+}
+
+/** The persisted record, retaining its historical null/default semantics. */
+export function readSettings(): UserSettings | null {
+	return readSettingsSnapshot().settings;
 }
 
 /** Persist the record (sanitized). Returns what was written. */

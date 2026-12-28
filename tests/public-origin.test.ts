@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { configuredPublicOrigin, subscriptionRequestOrigin } from "../src/server/web-subscription-http.ts";
+import { browserAPIRefusal } from "../src/server/desktop-access.ts";
 import { claudeCodeInstallationResponse } from "../src/server/claude-code.ts";
 
 const PUBLIC = "https://learn.example.org";
@@ -67,5 +68,32 @@ describe("a same-origin control behind TLS (the Claude Code status check)", () =
 		] as Record<string, string>[]) {
 			assert.equal(await probe(respond(proxied(headers))), 403, JSON.stringify(headers));
 		}
+	});
+});
+
+describe("the browser API gate behind TLS (every /api route)", () => {
+	const api = (method: string, headers: Record<string, string> = {}) =>
+		new Request("http://127.0.0.1:3000/api/chats", { method, headers: { host: "learn.example.org", ...headers } });
+	const env = { LH_PUBLIC_ORIGIN: PUBLIC };
+
+	it("without LH_PUBLIC_ORIGIN the public host name is refused", () => {
+		assert.match(browserAPIRefusal(api("GET"), {})!, /host name is not allowed/);
+	});
+
+	it("accepts the host of LH_PUBLIC_ORIGIN for reads and same-origin writes, without LH_ALLOWED_HOSTS", () => {
+		assert.equal(browserAPIRefusal(api("GET"), env), undefined);
+		assert.equal(browserAPIRefusal(api("POST", { origin: PUBLIC, "sec-fetch-site": "same-origin" }), env), undefined);
+	});
+
+	it("still refuses other hosts and cross-site writes", () => {
+		assert.match(browserAPIRefusal(api("GET", { host: "evil.example" }), env)!, /host name is not allowed/);
+		assert.match(browserAPIRefusal(api("GET", { host: "sub.learn.example.org" }), env)!, /host name is not allowed/);
+		assert.match(browserAPIRefusal(api("POST", { origin: "https://evil.example" }), env)!, /Cross-site/);
+		assert.match(browserAPIRefusal(api("POST", { origin: PUBLIC, "sec-fetch-site": "cross-site" }), env)!, /Cross-site/);
+	});
+
+	it("LH_ALLOWED_HOSTS adds names; an invalid LH_PUBLIC_ORIGIN allows none", () => {
+		assert.equal(browserAPIRefusal(api("GET", { host: "other.example" }), { ...env, LH_ALLOWED_HOSTS: "other.example" }), undefined);
+		assert.match(browserAPIRefusal(api("GET"), { LH_PUBLIC_ORIGIN: "learn.example.org" })!, /host name is not allowed/);
 	});
 });

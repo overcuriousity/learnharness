@@ -1,9 +1,11 @@
+import * as fs from "node:fs/promises";
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import type { JobRecord } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
 import { checkLearnerImage } from "./learner-image.ts";
+import { checkPdfPage } from "./pdf-figure.ts";
 import { resolveLibraryPath } from "./fs-shared.ts";
 import { libraryAvailable } from "./library-tools.ts";
 
@@ -66,9 +68,22 @@ export const visualInputSchema = Type.Object({
 				"instead of drawing from scratch.",
 		}),
 	),
+	pdf: Type.Optional(
+		Type.Object(
+			{
+				path: Type.String({ minLength: 1, description: "Path to the learner's PDF (relative or absolute), exactly as they gave it." }),
+				page: Type.Integer({ minimum: 1, description: "The 1-based page that holds the figure." }),
+			},
+			{
+				description:
+					"A figure on one page of the learner's PDF (lecture slides, a textbook chapter) to annotate — the maker crops it from " +
+					"that page and draws on the crop. Never together with image.",
+			},
+		),
+	),
 });
 
-/** The visual schema without `image` — offered when no library folder is
+/** The visual schema without `image` and `pdf` — offered when no library folder is
  *  configured (jobTools). Stored inputs still validate against the full one. */
 const visualBriefOnlySchema = Type.Object({ brief: visualInputSchema.properties.brief });
 
@@ -128,16 +143,28 @@ const VISUAL_DESCRIPTION =
 	"function plots, physical layouts. For flows/relations/taxonomies write mermaid inline instead. " +
 	"The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the verified figure arrives later " +
 	"as a new message.";
-/** The visual description's image sentence: only with a library folder,
- *  the only place a learner image can come from (fs-shared.ts). */
-const VISUAL_IMAGE_SENTENCE =
-	"Pass `image` (a learner image file in the library folder) to have the maker annotate that picture — arrows, outlines, labels — instead. ";
+/** The visual description's file sentences: only with a library folder,
+ *  the only place a learner image or PDF can come from (fs-shared.ts). */
+const VISUAL_FILE_SENTENCES =
+	"Pass `image` (a learner image file in the library folder) to have the maker annotate that picture — arrows, outlines, labels — instead. " +
+	"Pass `pdf` ({ path, page }) to annotate a figure on one page of a PDF in the library folder: the maker crops it from that page itself; " +
+	"name the exact page and describe the figure in the brief so the maker can find it. ";
 const PDF_DESCRIPTION =
 	"Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page " +
 	"reading for equations and diagrams) and returns a brief with page citations. Use it when the learner gives you a PDF path " +
 	"and you need its CONTENT for the lesson. The call is ASYNC and fire-and-forget — it resolves immediately and your turn " +
 	"continues; the brief arrives later as a new message. For quick looks at plain text or image files, use the read tool " +
 	"directly instead of dispatching.";
+
+/** Admission check for the pdf tool: the resolved path must be a file. */
+async function checkPdfPath(absolute: string): Promise<void> {
+	try {
+		if (!(await fs.stat(absolute)).isFile()) throw new Error("it is not a regular file");
+	} catch (error) {
+		const reason = (error as NodeJS.ErrnoException).code === "ENOENT" ? "no such file" : error instanceof Error ? error.message : String(error);
+		throw new Error(`Cannot open PDF ${absolute}: ${reason}`);
+	}
+}
 
 /**
  * Per-request job tool registry: each tool closes over the composition root's
@@ -169,14 +196,20 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 		visual: {
 			name: "visual",
 			label: "visual",
-			// Without a library there is no learner image to annotate: the
-			// `image` option is left out of the schema and the description.
-			description: library ? VISUAL_DESCRIPTION.replace("The call is ASYNC", `${VISUAL_IMAGE_SENTENCE}The call is ASYNC`) : VISUAL_DESCRIPTION,
+			// Without a library there is no learner image or PDF to annotate:
+			// both options are left out of the schema and the description.
+			description: library ? VISUAL_DESCRIPTION.replace("The call is ASYNC", `${VISUAL_FILE_SENTENCES}The call is ASYNC`) : VISUAL_DESCRIPTION,
 			parameters: library ? visualInputSchema : visualBriefOnlySchema,
-			// An unusable image path fails the CALL (no job is created), so the
-			// teacher corrects the path in the same turn.
-			execute: serverExecute("visual", visualInputSchema, async (input, { toolCallId, signal }) => {
-				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId) && input.image !== undefined) await checkLearnerImage(input.image);
+			// An unusable image path, PDF or page fails the CALL (no job is
+			// created), so the teacher corrects it in the same turn. A blank
+			// image path means no image: models fill optional fields with "".
+			execute: serverExecute("visual", visualInputSchema, async ({ image, ...rest }, { toolCallId, signal }) => {
+				const input: VisualInput = image?.trim() ? { ...rest, image } : rest;
+				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId)) {
+					if (input.image !== undefined && input.pdf !== undefined) throw new Error("Pass either image or pdf, not both.");
+					if (input.image !== undefined) await checkLearnerImage(input.image);
+					if (input.pdf !== undefined) await checkPdfPage(input.pdf.path, input.pdf.page, signal);
+				}
 				signal?.throwIfAborted();
 				return dispatch(ctx, "visual", toolCallId, VISUAL_ACK, input);
 			}),
@@ -186,10 +219,14 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			label: "pdf",
 			description: PDF_DESCRIPTION,
 			parameters: pdfInputSchema,
-			execute: serverExecute("pdf", pdfInputSchema, async (input, { toolCallId }) => {
+			execute: serverExecute("pdf", pdfInputSchema, async (input, { toolCallId, signal }) => {
 				// Admission uses the current boundary; the queued reader checks
 				// again at job start. Preserve raw args/history and replay IDs.
-				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId)) await resolveLibraryPath(input.path);
+				// A missing file or a folder fails the CALL, like visual's PDF
+				// check, so the teacher corrects the path in the same turn. The
+				// path is trimmed as the job runner trims it.
+				if (!ctx.jobStore.findJobByToolCallId(ctx.chatId, toolCallId)) await checkPdfPath(await resolveLibraryPath(input.path.trim()));
+				signal?.throwIfAborted();
 				return dispatch(ctx, "pdf", toolCallId, PDF_ACK, input);
 			}),
 		},

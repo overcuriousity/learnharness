@@ -2,13 +2,14 @@
  *  via agent.search.jinaFallback (Settings → Agent → Tools). */
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { safeFetchOverride } from "../src/agent/tools/safe-fetch.ts";
 import { createWebTools } from "../src/agent/tools/web.ts";
 import { parseAgentSettingsBody } from "../src/server/settings-body.ts";
 import { sanitizeUserSettings } from "../src/core/settings.ts";
 import { composeJinaFallback, composeSearchEngine } from "../components/settings/agent-section.tsx";
 
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; });
+afterEach(() => { globalThis.fetch = realFetch; safeFetchOverride.current = undefined; });
 
 /** A JS-rendered shell Readability cannot extract; Jina returns markdown. */
 function stub(requests: string[]) {
@@ -20,6 +21,8 @@ function stub(requests: string[]) {
 		}
 		return new Response('<!doctype html><html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>', { headers: { "content-type": "text/html" } });
 	}) as typeof fetch;
+	// The page itself is fetched through safeFetch (public addresses only).
+	safeFetchOverride.current = (url) => globalThis.fetch(url);
 }
 
 describe("web_fetch Jina fallback", () => {

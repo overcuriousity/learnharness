@@ -79,11 +79,14 @@ after(() => {
 	fs.rmSync(library, { recursive: true, force: true });
 });
 
+// Server fork: PDF jobs read from the library folder only.
+const libraryPdf = path.join(library, "sample-3page.pdf");
+fs.copyFileSync(path.join(import.meta.dirname, "fixtures", "sample-3page.pdf"), libraryPdf);
 for (const [kind, input] of Object.entries({
 	research: { question: "Saved research question", context: "Saved context" },
 	demo: { title: "Fixture", brief: "Saved demo brief" },
 	visual: { brief: "Saved figure brief" },
-	pdf: { path: "fixture.pdf", question: "Saved PDF question" },
+	pdf: { path: libraryPdf, question: "Saved PDF question" },
 })) test(`${kind}: dispatch saves input before spawn and does not overwrite it on repeated dispatch`, async () => {
 	const owner = chat();
 	let spawns = 0;

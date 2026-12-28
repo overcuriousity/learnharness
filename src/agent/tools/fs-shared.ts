@@ -81,7 +81,7 @@ function realpathNearestSync(target: string): string {
 	const rest: string[] = [];
 	for (;;) {
 		try {
-			return path.join(fsSync.realpathSync(current), ...rest);
+			return path.join(fsSync.realpathSync(/* turbopackIgnore: true */ current), ...rest);
 		} catch {
 			const parent = path.dirname(current);
 			if (parent === current) return path.join(current, ...rest);
@@ -96,7 +96,7 @@ async function realpathNearest(target: string): Promise<string> {
 	const rest: string[] = [];
 	for (;;) {
 		try {
-			return path.join(await fs.realpath(current), ...rest);
+			return path.join(await fs.realpath(/* turbopackIgnore: true */ current), ...rest);
 		} catch {
 			const parent = path.dirname(current);
 			if (parent === current) return path.join(current, ...rest);
@@ -125,8 +125,8 @@ export function libraryRoot(env: Record<string, string | undefined> = process.en
 		problem = "must be an absolute path";
 	} else {
 		try {
-			real = fsSync.realpathSync(configured);
-			if (!fsSync.statSync(real).isDirectory()) problem = "is not a directory";
+			real = fsSync.realpathSync(/* turbopackIgnore: true */ configured);
+			if (!fsSync.statSync(/* turbopackIgnore: true */ real).isDirectory()) problem = "is not a directory";
 		} catch {
 			problem = "does not exist";
 		}
@@ -211,9 +211,15 @@ export function globToRegex(glob: string): RegExp {
 		const c = glob[i]!;
 		if (c === "*") {
 			if (glob[i + 1] === "*") {
-				re += "[\\s\\S]*";
 				i++;
-				if (glob[i + 1] === "/") i++; // '**/' also eats the slash
+				if (glob[i + 1] === "/") {
+					// Zero directories, or a prefix ending at a directory boundary.
+					// A bare .* would also match "mynotes" for "**/notes".
+					re += "(?:[\\s\\S]*/)?";
+					i++;
+				} else {
+					re += "[\\s\\S]*";
+				}
 			} else {
 				re += "[^/]*";
 			}

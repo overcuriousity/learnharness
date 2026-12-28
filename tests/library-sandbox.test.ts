@@ -169,17 +169,18 @@ describe("learner images follow the library (server fork)", () => {
 	const ctx = { chatId: "c", jobStore: {} as never, spawn: () => {} } as never;
 	const visual = () => jobTools(ctx).visual!;
 
-	it("with a library, visual offers `image` and names it in its description", () => {
-		assert.ok("image" in (visual().parameters as { properties: Record<string, unknown> }).properties);
-		assert.match(visual().description, /library folder/);
+	it("with a library, visual offers `image` and `pdf` and names them in its description", () => {
+		for (const option of ["image", "pdf"]) assert.ok(option in (visual().parameters as { properties: Record<string, unknown> }).properties, option);
+		assert.match(visual().description, /`image`.*library folder/);
+		assert.match(visual().description, /`pdf`.*library folder/);
 	});
 
-	it("without a library, visual has no `image` option", () => {
+	it("without a library, visual has no `image` or `pdf` option", () => {
 		const saved = process.env.LH_LIBRARY_DIR;
 		delete process.env.LH_LIBRARY_DIR;
 		try {
-			assert.ok(!("image" in (visual().parameters as { properties: Record<string, unknown> }).properties));
-			assert.doesNotMatch(visual().description, /`image`/);
+			for (const option of ["image", "pdf"]) assert.ok(!(option in (visual().parameters as { properties: Record<string, unknown> }).properties), option);
+			assert.doesNotMatch(visual().description, /`image`|`pdf`/);
 		} finally {
 			process.env.LH_LIBRARY_DIR = saved;
 		}
