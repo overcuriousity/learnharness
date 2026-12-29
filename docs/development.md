@@ -26,12 +26,12 @@ No key is needed to open the UI. Configure connections and the Strong/Cheap/Visi
 
 ```sh
 npm run build          # stage core plugins, then Next production/standalone build
-npm start              # serve the production build with Next
+LH_LOGIN=off npm start # serve the production build with Next
 ```
 
 ### Other devices on your network
 
-`npm run dev` and `npm start` listen on `localhost` only. Browser-only mode has **no login**: anyone who can reach the port can read every chat and setting, change saved keys, and start agent turns. To open it from another device on a network you trust, pass a later host flag:
+`npm run dev` and `npm start` listen on `localhost` only. A production build asks for a [login](server-deployment.md#login) and needs `LH_PUBLIC_ORIGIN` for it; `LH_LOGIN=off` turns that off. `npm run dev` has **no login**: anyone who can reach the port can read every chat and setting, change saved keys, and start agent turns. To open it from another device on a network you trust, pass a later host flag:
 
 ```sh
 npm run dev -- -H 0.0.0.0     # then browse to http://<this machine's IP>:3000

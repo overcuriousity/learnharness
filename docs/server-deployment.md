@@ -1,6 +1,6 @@
 # Server deployment
 
-One trusted user, one Node process bound to `127.0.0.1`, nginx in front for TLS. Files: [`deploy/learnharness.service`](../deploy/learnharness.service), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example).
+One trusted user behind a [login](#login), one Node process bound to `127.0.0.1`, nginx in front for TLS. Files: [`deploy/learnharness.service`](../deploy/learnharness.service), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example).
 
 ## Install
 
@@ -23,9 +23,26 @@ Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a Se
 4. Install Chromium for demo verification (e.g. Debian: `sudo apt install chromium`, binary `/usr/bin/chromium`). A snap-packaged Chromium does not run inside the unit's sandbox; use a native package.
 5. Install the unit: copy `deploy/learnharness.service` to `/etc/systemd/system/`, set `LH_PUBLIC_ORIGIN` and `CHROME_PATH`, then `sudo systemctl daemon-reload && sudo systemctl enable --now learnharness`.
 6. Install nginx: adapt `deploy/nginx.conf.example` (host name, certificate paths), then `sudo nginx -t && sudo systemctl reload nginx`.
-7. Open the site, add a model key under Settings → Providers, and set `SEARXNG_URL` (or another engine's key) under Providers → Search.
+7. Open the site and sign in: the first start creates the user `admin` and prints its password once, `journalctl -u learnharness | grep -A1 'First account'`. See [Login](#login).
+8. Add a model key under Settings → Providers, and set `SEARXNG_URL` (or another engine's key) under Providers → Search.
 
 **Updating:** `git pull` (or merge an upstream release, below), repeat steps 2–3, `sudo systemctl restart learnharness`.
+
+**Updating a server that had no login yet:** add the two `X-Real-IP` lines from `deploy/nginx.conf.example` to your nginx configuration in the same step. Without them all clients share one limit for password attempts, or can make up their address. Afterwards the server asks for a login; the password is in the log, as in step 7.
+
+## Login
+
+On by default. Every page, file and API route needs it; only the sign-in page and `/healthz` are open. There are three ways in, and each is enough by itself:
+
+- **Password.** At least 12 characters; 10 attempts a minute per client address.
+- **Security key** (YubiKey or another passkey). Add it under **Account** in the sidebar. The key has to have a PIN or fingerprint. It is tied to the host of `LH_PUBLIC_ORIGIN`: after changing that, add it again.
+- **OIDC.** Register a confidential client with the authorization code flow and the redirect address `<LH_PUBLIC_ORIGIN>/auth/oidc/callback` at your provider, set the `LH_OIDC_…` variables below and restart. Then sign in once with the password and press **Connect** under **Account**. A provider account that isn't connected is refused.
+
+Changes under **Account** need a sign-in from the last ten minutes. A session ends after 14 days without use, and after 90 days in any case. Signing out everywhere stops new requests at once; a page that is already receiving updates is cut off by restarting the server.
+
+**Locked out:** delete `login.json` (beside `auth.json`) and restart. That creates a new account and prints its password; keys and the OIDC connection have to be added again.
+
+**`LH_LOGIN=off`** turns the login off, for a server that only a VPN or another login lets people reach. Without the login and without `LH_PUBLIC_ORIGIN` the server serves nothing and says so.
 
 ## Environment
 
@@ -36,7 +53,11 @@ Requires Linux, Node.js 26 (the version CI uses) and nginx; for web search, a Se
 | `LH_DATA_DIR` | Chats, graph, settings, jobs. |
 | `LH_AUTH_FILE` | API keys (`auth.json`). Subscription credentials are stored in the same folder. |
 | `LH_LIBRARY_DIR` | The only folder the agent's file tools can read; uploads land in its `uploads/`. Unset = no file tools. Must not overlap the data or auth folders. |
-| `LH_PUBLIC_ORIGIN` | The browser-facing origin, e.g. `https://learn.example.org`. Required behind TLS: the API accepts only `localhost`, IP addresses and this host name, and same-origin checks would otherwise see `http:` — both refuse with 403. When set, browser writes are accepted from this origin only. |
+| `LH_PUBLIC_ORIGIN` | The browser-facing origin, e.g. `https://learn.example.org`. Required behind TLS: the API accepts only `localhost`, IP addresses and this host name, and same-origin checks would otherwise see `http:` — both refuse with 403. The login needs it too. When set, browser writes are accepted from this origin only. |
+| `LH_LOGIN` | `off` turns the [login](#login) off. Leave it unset otherwise. |
+| `LH_LOGIN_USER` | Username of the account the first start creates; `admin` if unset. |
+| `LH_OIDC_ISSUER`, `LH_OIDC_CLIENT_ID`, `LH_OIDC_CLIENT_SECRET_FILE` | Sign-in at your OIDC provider: its issuer address, and the client ID and the file with the client secret from there. |
+| `LH_OIDC_NAME` | Label of that button; `Sign in with SSO` if unset. |
 | `LH_ALLOWED_HOSTS` | Optional: further host names the API answers to (comma-separated, no port). |
 | `CHROME_PATH` | A Chrome/Chromium binary for demo verification. Without one, demo jobs fail with a clear message. Diagrams do not need it (they render natively). |
 | `HOME` | The service user's home, `/var/lib/learnharness/home`: the Claude Code CLI's binary, configuration and sign-in live here. |
@@ -63,7 +84,7 @@ Then switch it on under Settings → Providers → External CLI → Claude Code 
 
 Optional provider that runs Google's Antigravity CLI (`agy`) on the server, set up the same way as Claude Code: install it and sign in as the service user, then switch it on under Settings → Providers → External CLI. Off by default. See [Antigravity](antigravity-acp.md).
 
-**Enabling it can bypass the library-only rule.** The CLI brings its own file and terminal tools. LearnHarness asks it to use the app's tools instead, but cannot enforce that: actions the CLI's own rules allow never reach LearnHarness. It can then read whatever the `learnharness` user can, including the saved API keys; only the systemd unit's restrictions apply.
+**Enabling it can bypass the library-only rule.** The CLI brings its own file and terminal tools. LearnHarness asks it to use the app's tools instead, but cannot enforce that: actions the CLI's own rules allow never reach LearnHarness. It can then read whatever the `learnharness` user can, including the saved API keys and `login.json`; only the systemd unit's restrictions apply.
 
 ## Dictation
 
@@ -80,7 +101,7 @@ The microphone appears once an engine is chosen under Settings → Providers →
 
 Settings → Core plugins lists the plugins that ship with the app; Settings → Community plugins loads others from `LH_DATA_DIR/plugins/`. All are off by default.
 
-**Plugins are trusted code, not sandboxed.** Their server part runs inside the LearnHarness process as the `learnharness` user: the library-only rule for file tools does not apply to them, and they can read whatever that user can, including the saved API keys. **Coding questions** also runs code written by the agent and by you on the server, with the same rights. Only the systemd unit's restrictions apply. Enable only what you trust.
+**Plugins are trusted code, not sandboxed.** Their server part runs inside the LearnHarness process as the `learnharness` user: the library-only rule for file tools does not apply to them, and they can read whatever that user can, including the saved API keys and `login.json`. **Coding questions** also runs code written by the agent and by you on the server, with the same rights. Only the systemd unit's restrictions apply. Enable only what you trust.
 
 The community catalog is loaded from `learnharness.ai` and plugin files from GitHub when you browse or install. A plugin whose **Automatic updates** you switch on is checked at startup and at most daily.
 
@@ -110,7 +131,7 @@ LH_EGRESS_LOG=/tmp/egress.jsonl NODE_OPTIONS="--import=/opt/learnharness/src/scr
 node scripts/egress-audit.mjs summarize /tmp/egress.jsonl   # exit 1 if any external destination
 ```
 
-Idle, the server makes none. Outbound traffic happens only when you cause it: model calls, web searches (to your SearXNG, or to the hosted engine in use: api.tavily.com, api.search.brave.com, api.exa.ai, api.firecrawl.dev, ollama.com or api.deepseek.com), pages the researcher fetches (plus r.jina.ai for pages it cannot parse, only with Settings → Agent → Jina reader fallback on), dictation and the Parakeet download ([Dictation](#dictation)), the community plugin catalog ([Plugins](#plugins)), and a model catalog refresh you start (pi.dev). The one exception is a community plugin with **Automatic updates** on, which is checked at startup and daily.
+Idle, the server makes none. Outbound traffic happens only when you cause it: model calls, web searches (to your SearXNG, or to the hosted engine in use: api.tavily.com, api.search.brave.com, api.exa.ai, api.firecrawl.dev, ollama.com or api.deepseek.com), pages the researcher fetches (plus r.jina.ai for pages it cannot parse, only with Settings → Agent → Jina reader fallback on), your OIDC provider when somebody signs in there, dictation and the Parakeet download ([Dictation](#dictation)), the community plugin catalog ([Plugins](#plugins)), and a model catalog refresh you start (pi.dev). The one exception is a community plugin with **Automatic updates** on, which is checked at startup and daily.
 
 ## Pulling upstream releases
 
