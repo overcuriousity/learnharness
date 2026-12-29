@@ -135,7 +135,8 @@ const run = async (button, work) => {
 	} finally { button.disabled = false; }
 };
 
-const goOn = (result, next) => location.assign(result.go || next || location.pathname);
+// After signing in, Back must not lead to the sign-in page again.
+const goOn = (result, next) => next ? location.replace(next) : location.assign(result.go || location.pathname);
 
 for (const form of document.querySelectorAll("form[data-send]")) form.addEventListener("submit", (event) => {
 	event.preventDefault();
