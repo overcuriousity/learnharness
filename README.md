@@ -45,7 +45,7 @@ Future teaching sessions can read the graph instead of starting from scratch. Pr
 
 ## Run it on your server
 
-This fork runs LearnHarness as a self-hosted web app: one Node process behind nginx, for one user. See the [server deployment guide](docs/server-deployment.md).
+This fork runs LearnHarness as a self-hosted web app: one Node process behind nginx, for one user, with a login by password, security key or OIDC. See the [server deployment guide](docs/server-deployment.md).
 
 Add your provider API key and choose your models, then start a session with what you want to understand. LearnHarness supports 30+ provider options, including OpenAI, Anthropic, Google, DeepSeek, and OpenRouter. Web search uses your own SearXNG instance or a Tavily, Brave, Exa, Firecrawl, Ollama, or DeepSeek Search key (Ollama search is its hosted service, not a local model server; DeepSeek Search uses its own key entry and bills your DeepSeek account).
 

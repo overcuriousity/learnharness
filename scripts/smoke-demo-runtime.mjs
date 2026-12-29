@@ -28,7 +28,7 @@ export function probeEnv(env, home) {
 		APPDATA: path.join(home, "config"), LOCALAPPDATA: path.join(home, "local"),
 		XDG_CONFIG_HOME: path.join(home, "config"), XDG_CACHE_HOME: path.join(home, "cache"),
 		LH_DATA_DIR: path.join(home, "data"), LH_AUTH_FILE: path.join(home, "auth.json"),
-		LH_IGNORE_ENV_KEYS: "1", NODE_ENV: "production",
+		LH_IGNORE_ENV_KEYS: "1", NODE_ENV: "production", LH_LOGIN: "off",
 	};
 }
 

@@ -8,7 +8,8 @@ import { ActivityProvider } from "@/components/activity-dock";
 import { ServerEventsProvider } from "@/components/server-events";
 import { AppearanceProvider } from "@/components/settings/appearance";
 import { PluginsProvider } from "@/components/plugins";
-import { readThemeBoot } from "@/src/server";
+import { LoginProvider } from "@/components/login";
+import { loginMode, readThemeBoot } from "@/src/server";
 
 // Chrome = JetBrains Mono, teaching prose = Source Sans 3, titles = CMU
 // Serif (the bundled lh-cmu @font-face in globals.css — no CDN). All three
@@ -47,7 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 			<body className="min-h-dvh antialiased">
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,
 				 and pages all subscribe as the polls retire (push S3, 2026-10-02). */}
-			<ServerEventsProvider>
+			<LoginProvider on={loginMode().state === "on"}><ServerEventsProvider>
 				<PluginsProvider>
 					<AppearanceProvider initialAppearance={appearance} initialTheme={theme}>
 						<SidebarProvider>
@@ -57,7 +58,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 						</SidebarProvider>
 					</AppearanceProvider>
 				</PluginsProvider>
-			</ServerEventsProvider>
+			</ServerEventsProvider></LoginProvider>
 		</body>
 		</html>
 	);

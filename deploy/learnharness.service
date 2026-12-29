@@ -31,6 +31,12 @@ Environment=LH_AUTH_FILE=/var/lib/learnharness/secrets/auth.json
 Environment=LH_LIBRARY_DIR=/srv/learnharness/library
 # The exact origin the browser uses (scheme + host [+ port]), as served by nginx.
 Environment=LH_PUBLIC_ORIGIN=https://learn.example.org
+# Optional: sign in at your OIDC provider as well. The secret file must be
+# readable by the learnharness user only.
+# Environment=LH_OIDC_ISSUER=https://id.example.org
+# Environment=LH_OIDC_CLIENT_ID=learnharness
+# Environment=LH_OIDC_CLIENT_SECRET_FILE=/var/lib/learnharness/secrets/oidc-client-secret
+# Environment="LH_OIDC_NAME=Sign in with SSO"
 # Demo verification runs each demo in a headless Chrome/Chromium on the server.
 # Adjust to your distribution's binary path.
 Environment=CHROME_PATH=/usr/bin/chromium
